@@ -1,0 +1,35 @@
+const express = require("express");
+const http = require("http");
+const { Server } = require("socket.io");
+const Y = require("yjs");
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server);
+
+app.get("/", (req, res) => res.sendFile(__dirname + "/index.html"));
+
+const documents = new Map(); // room -> Yjs document
+const languages = new Map();
+
+io.on("connection", (socket) => {
+  const room = socket.handshake.query.room;
+  socket.join(room);
+
+  if (!documents.has(room)) documents.set(room, new Y.Doc());
+  const doc = documents.get(room);
+
+  socket.emit("yjs-update", Y.encodeStateAsUpdate(doc));
+  socket.on("yjs-update", (update) => {
+    Y.applyUpdate(doc, new Uint8Array(update));
+    socket.to(room).emit("yjs-update", update);
+  });
+
+  socket.emit("language-change", languages.get(room) || "javascript");
+  socket.on("language-change", (lang) => {
+    languages.set(room, lang);
+    socket.to(room).emit("language-change", lang);
+  });
+});
+
+server.listen(3000, () => console.log("Running on http://localhost:3000"));

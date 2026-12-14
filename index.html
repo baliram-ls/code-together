@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <h1>CodeTogether</h1>
+  <p>Room: <b id="roomName"></b></p>
+  <button id="createRoom">Create Room</button>
+  <button id="copyLink">Copy Link</button>
+  <select id="language">
+    <option value="javascript">JavaScript</option>
+    <option value="python">Python</option>
+    <option value="cpp">C++</option>
+    <option value="java">Java</option>
+  </select>
+  <br><br>
+  <div id="editor" style="height:400px; border:1px solid gray"></div>
+  <p>Characters: <span id="count">0</span></p>
+  <p>Lines: <span id="lineCount">1</span></p>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
+  <script>
+    const room = new URLSearchParams(location.search).get("room") || "lobby";
+    document.getElementById("roomName").textContent = room;
+
+    document.getElementById("createRoom").addEventListener("click", () => {
+      location.search = "?room=" + Math.random().toString(36).slice(2, 8);
+    });
+    document.getElementById("copyLink").addEventListener("click", async () => {
+      await navigator.clipboard.writeText(location.href);
+      alert("Link copied!");
+    });
+
+    require.config({ paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs" } });
+
+    require(["vs/editor/editor.main"], async () => {
+      const Y = await import("https://esm.sh/yjs@13");
+
+      const editor = monaco.editor.create(document.getElementById("editor"), {
+        language: "javascript",
+        theme: "vs-dark",
+        automaticLayout: true
+      });
+      const model = editor.getModel();
+      model.setEOL(monaco.editor.EndOfLineSequence.LF);
+
+      const ydoc = new Y.Doc();
+      const ytext = ydoc.getText("code");
+      const socket = io({ query: { room } });
+      let fromOthers = false;
+
+      // my typing -> Yjs
+      editor.onDidChangeModelContent((e) => {
+        document.getElementById("count").textContent = model.getValue().length;
+        document.getElementById("lineCount").textContent = model.getLineCount();
+        if (fromOthers) return;
+        ydoc.transact(() => {
+          [...e.changes]
+            .sort((a, b) => b.rangeOffset - a.rangeOffset)
+            .forEach((c) => {
+              ytext.delete(c.rangeOffset, c.rangeLength);
+              ytext.insert(c.rangeOffset, c.text);
+            });
+        }, "local");
+      });
+
+      // Yjs -> server
+      ydoc.on("update", (update, origin) => {
+        if (origin === "local") socket.emit("yjs-update", update);
+      });
+      socket.on("connect", () => {
+        socket.emit("yjs-update", Y.encodeStateAsUpdate(ydoc));
+      });
+
+      // server -> Yjs
+      socket.on("yjs-update", (update) => {
+        Y.applyUpdate(ydoc, new Uint8Array(update), "remote");
+      });
+
+      // others' changes -> editor
+      ytext.observe((event, transaction) => {
+        if (transaction.origin === "local") return;
+        let index = 0;
+        fromOthers = true;
+        event.delta.forEach((d) => {
+          if (d.retain) {
+            index += d.retain;
+            return;
+          }
+          const start = model.getPositionAt(index);
+          const end = model.getPositionAt(index + (d.delete || 0));
+          model.applyEdits([{
+            range: new monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column),
+            text: d.insert || ""
+          }]);
+          if (d.insert) index += d.insert.length;
+        });
+        fromOthers = false;
+      });
+
+      const select = document.getElementById("language");
+      const setLanguage = (lang) => {
+        select.value = lang;
+        monaco.editor.setModelLanguage(model, lang);
+      };
+      select.addEventListener("change", () => {
+        setLanguage(select.value);
+        socket.emit("language-change", select.value);
+      });
+      socket.on("language-change", setLanguage);
+    });
+  </script>
+</body>
+</html>
