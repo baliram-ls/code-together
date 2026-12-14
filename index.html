@@ -17,6 +17,8 @@
     .big { font-size: 48px; font-weight: 700; margin: 8px 0 20px; word-break: break-all; }
     #editor { flex: 1; min-width: 0; }
     footer { display: flex; gap: 24px; padding: 10px 28px; border-top: 1px solid #22252A; color: #9BA1A9; font-size: 13px; }
+    .remote-cursor { border-left: 2px solid #C6F432; height: 19px; pointer-events: none; }
+.remote-cursor span { position: absolute; left: -2px; bottom: 100%; background: #C6F432; color: #0B0C0E; font-size: 11px; padding: 0 5px; white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -154,6 +156,27 @@ socket.on("users", (list) => {
         socket.emit("language-change", select.value);
       });
       socket.on("language-change", setLanguage);
+      editor.updateOptions({ padding: { top: 22 } });
+editor.onDidChangeCursorPosition((e) => socket.emit("cursor", e.position));
+
+const cursors = {};
+const removeCursor = (id) => {
+  if (cursors[id]) editor.removeContentWidget(cursors[id]);
+  delete cursors[id];
+};
+socket.on("cursor", ({ id, name, pos }) => {
+  removeCursor(id);
+  const node = document.createElement("div");
+  node.className = "remote-cursor";
+  node.appendChild(document.createElement("span")).textContent = name;
+  cursors[id] = {
+    getId: () => "cursor-" + id,
+    getDomNode: () => node,
+    getPosition: () => ({ position: pos, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] })
+  };
+  editor.addContentWidget(cursors[id]);
+});
+socket.on("cursor-gone", removeCursor);
     });
   </script>
 </body>

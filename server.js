@@ -22,6 +22,10 @@ const sendUsers = async () => {
 };
 sendUsers();
 socket.on("disconnect", sendUsers);
+socket.on("cursor", (pos) => {
+  socket.to(room).emit("cursor", { id: socket.id, name: socket.data.name, pos });
+});
+socket.on("disconnect", () => io.to(room).emit("cursor-gone", socket.id));
 
   if (!documents.has(room)) documents.set(room, new Y.Doc());
   const doc = documents.get(room);
