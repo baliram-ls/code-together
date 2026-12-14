@@ -15,6 +15,13 @@ const languages = new Map();
 io.on("connection", (socket) => {
   const room = socket.handshake.query.room;
   socket.join(room);
+  socket.data.name = socket.handshake.query.name;
+const sendUsers = async () => {
+  const people = await io.in(room).fetchSockets();
+  io.to(room).emit("users", people.map((p) => p.data.name));
+};
+sendUsers();
+socket.on("disconnect", sendUsers);
 
   if (!documents.has(room)) documents.set(room, new Y.Doc());
   const doc = documents.get(room);

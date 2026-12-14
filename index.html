@@ -35,6 +35,8 @@
       <div class="label">Room</div>
       <div class="big" id="roomName"></div>
       <button id="createRoom">New room</button>
+      <div class="label" style="margin:32px 0 10px">Online</div>
+<div id="users"></div>
     </aside>
     <div id="editor"></div>
   </main>
@@ -80,7 +82,17 @@
 
       const ydoc = new Y.Doc();
       const ytext = ydoc.getText("code");
-      const socket = io({ query: { room } });
+      const name = sessionStorage.getItem("name") || prompt("Your name?") || "Guest";
+sessionStorage.setItem("name", name);
+const socket = io({ query: { room, name } });
+
+socket.on("users", (list) => {
+  document.getElementById("users").replaceChildren(...list.map((n) => {
+    const row = document.createElement("div");
+    row.textContent = "● " + n;
+    return row;
+  }));
+});
       let fromOthers = false;
 
       // my typing -> Yjs
